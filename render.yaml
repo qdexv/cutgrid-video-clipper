@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: cutgrid-video-clipper
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 10000
+      - key: MAX_CONCURRENT_JOBS
+        value: 2
+      - key: MAX_UPLOAD_BYTES
+        value: 2147483648
+    # Optional Render persistent disk (requires a paid Starter+ plan).
+    # Uncomment the lines below and add STORAGE_ROOT=/var/data/storage and DATA_DIR=/var/data/db:
+    # disk:
+    #   name: cutgrid-data
+    #   mountPath: /var/data
+    #   sizeGB: 10
