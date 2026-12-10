@@ -204,8 +204,8 @@ export default function App() {
             <span className={`dot ${caps.ffmpegOk && caps.ffprobeOk ? 'ok' : 'err'}`} />
           </div>
           <div className="engine-row">
-            <span>OpenCV {caps.opencvVersion || ''}</span>
-            <span className={`dot ${caps.pythonOk ? 'ok' : 'err'}`} />
+            <span>{caps.pythonOk ? `OpenCV ${caps.opencvVersion || ''}` : (caps.ffmpegOk ? 'FFmpeg Visual' : 'Visual Offline')}</span>
+            <span className={`dot ${caps.pythonOk ? 'ok' : (caps.ffmpegOk ? 'warn' : 'err')}`} />
           </div>
           <div className="engine-row">
             <span>{caps.preferredHwEncoder || 'CPU libx264'}</span>

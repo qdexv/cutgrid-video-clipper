@@ -1,6 +1,9 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ffmpegStatic from 'ffmpeg-static';
+import ffprobeStatic from 'ffprobe-static';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const SERVER_ROOT = path.resolve(__dirname, '..', '..');
@@ -38,10 +41,95 @@ export const ALLOWED_ORIGINS = new Set(
     .filter(Boolean)
 );
 
-export const FFMPEG_PATH = process.env.FFMPEG_PATH || 'ffmpeg';
-export const FFPROBE_PATH = process.env.FFPROBE_PATH || 'ffprobe';
-export const PYTHON_PATH = process.env.PYTHON_PATH || 'python';
-export const YTDLP_PATH = process.env.YTDLP_PATH || 'yt-dlp';
+function isExecutableFile(filePath) {
+  if (!filePath || typeof filePath !== 'string') return false;
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) return false;
+    if (process.platform !== 'win32') {
+      fs.accessSync(filePath, fs.constants.X_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findOnPath(command) {
+  const pathEnv = process.env.PATH || '';
+  if (!pathEnv) return null;
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const exts = process.platform === 'win32'
+    ? ['', ...(process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)]
+    : [''];
+
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${command}${ext}`);
+      if (isExecutableFile(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+function resolveExecutable({
+  envValue,
+  explicitCandidates = [],
+  systemNames = [],
+  staticFallback = null,
+  defaultCommand
+}) {
+  if (envValue) return envValue;
+  for (const candidate of explicitCandidates) {
+    if (isExecutableFile(candidate)) return candidate;
+  }
+  for (const name of systemNames) {
+    const found = findOnPath(name);
+    if (found) return found;
+  }
+  if (staticFallback && isExecutableFile(staticFallback)) {
+    return staticFallback;
+  }
+  return defaultCommand;
+}
+
+export const FFMPEG_PATH = resolveExecutable({
+  envValue: process.env.FFMPEG_PATH,
+  systemNames: ['ffmpeg'],
+  staticFallback: ffmpegStatic,
+  defaultCommand: 'ffmpeg'
+});
+
+export const FFPROBE_PATH = resolveExecutable({
+  envValue: process.env.FFPROBE_PATH,
+  systemNames: ['ffprobe'],
+  staticFallback: ffprobeStatic?.path,
+  defaultCommand: 'ffprobe'
+});
+
+export const PYTHON_PATH = resolveExecutable({
+  envValue: process.env.PYTHON_PATH,
+  explicitCandidates: [
+    path.join(WORKSPACE_ROOT, '.venv', 'Scripts', 'python.exe'),
+    path.join(WORKSPACE_ROOT, '.venv', 'bin', 'python'),
+    path.join(WORKSPACE_ROOT, '.venv', 'bin', 'python3')
+  ],
+  systemNames: process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'],
+  defaultCommand: process.platform === 'win32' ? 'python' : 'python3'
+});
+
+export const YTDLP_PATH = resolveExecutable({
+  envValue: process.env.YTDLP_PATH,
+  explicitCandidates: [
+    path.join(WORKSPACE_ROOT, '.venv', 'Scripts', 'yt-dlp.exe'),
+    path.join(WORKSPACE_ROOT, '.venv', 'bin', 'yt-dlp'),
+    path.join(SERVER_ROOT, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
+  ],
+  systemNames: ['yt-dlp'],
+  defaultCommand: 'yt-dlp'
+});
 
 export const MAX_UPLOAD_BYTES = Number(process.env.MAX_UPLOAD_BYTES) || 10 * 1024 * 1024 * 1024;
 export const MAX_CONCURRENT_JOBS = Math.max(1, Number(process.env.MAX_CONCURRENT_JOBS) || 2);

@@ -6,9 +6,9 @@ No cloud AI APIs, API keys, or external transcription servers are required.
 
 ## Prerequisites
 
-- **Node.js** 22+ (uses built-in `node:sqlite`)
-- **Python** 3.10+ with `opencv-python` (`cv2`) and `numpy`
-- **FFmpeg** and **FFprobe** in `PATH`
+- **Node.js** 22+ (Node 24 recommended; uses built-in `node:sqlite`)
+- **FFmpeg** and **FFprobe** in `PATH` (optional — `server/` includes `ffmpeg-static` and `ffprobe-static` automatic fallbacks)
+- **Python** 3.10+ with `opencv-python` (`cv2`) and `numpy` (optional locally/hosted — falls back automatically to pure-FFmpeg grayscale visual analysis if absent)
 
 ## Quick Start
 
@@ -46,16 +46,17 @@ npm start
 ## Health Endpoints
 
 - `GET /health` & `GET /health/live` — Fast liveness check + SQLite ping (`200` when healthy, `503` if degraded).
-- `GET /health/ready` — Readiness probe verifying SQLite, FFmpeg, FFprobe, and OpenCV (`200` when ready).
+- `GET /health/ready` — Readiness probe verifying SQLite, FFmpeg, FFprobe, and available visual engine (`opencv` or `ffmpeg-fallback`) (`200` when ready).
 - `GET /api/health` — Alias of `/health`.
 
-## Hosting on Render
+## Hosting on Render (Without Docker)
 
-This repository includes a production [Dockerfile](./Dockerfile) (Node 24 + FFmpeg + headless OpenCV + NumPy + `yt-dlp`) and a [render.yaml](./render.yaml) Blueprint:
+This repository includes a Docker-free native Node configuration via [render.yaml](./render.yaml), [.node-version](./.node-version), and [scripts/render-build.sh](./scripts/render-build.sh):
 
 1. Push this repo to GitHub.
-2. In Render, click **New + -> Blueprint** (or **Web Service -> Docker**), select the repository, and keep **Health Check Path** set to `/health`.
-3. Optional persistence: on a paid Starter+ plan, attach a Render Disk mounted at `/var/data` and set `STORAGE_ROOT=/var/data/storage` and `DATA_DIR=/var/data/db`.
+2. In Render, click **New + -> Blueprint** (or create a **Web Service** with **Language: Node**), select this repository, set Build Command to `bash scripts/render-build.sh`, Start Command to `npm start`, and Health Check Path to `/health`.
+3. `server/` bundles `ffmpeg-static` and `ffprobe-static` automatically when system FFmpeg is absent, installs optional OpenCV/`yt-dlp` into `.venv` when Python 3 is available, and falls back to pure-FFmpeg visual scene/motion analysis if OpenCV cannot be installed.
+4. Optional persistence: on a paid Starter+ plan, attach a Render Disk mounted at `/var/data` and set `STORAGE_ROOT=/var/data/storage` and `DATA_DIR=/var/data/db`.
 
 ## Running Tests
 

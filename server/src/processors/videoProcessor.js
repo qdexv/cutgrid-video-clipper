@@ -190,6 +190,7 @@ export async function detectSystemCapabilities(forceRefresh = false) {
       ffprobeOk,
       pythonOk,
       opencvVersion,
+      visualEngine: pythonOk ? 'opencv' : (ffmpegOk ? 'ffmpeg-fallback' : 'none'),
       ytdlpOk,
       ytdlpVersion,
       hwEncoders,

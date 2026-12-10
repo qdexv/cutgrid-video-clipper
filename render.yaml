@@ -1,16 +1,17 @@
 services:
   - type: web
     name: cutgrid-video-clipper
-    runtime: docker
-    dockerfilePath: ./Dockerfile
+    runtime: node
+    buildCommand: bash scripts/render-build.sh
+    startCommand: npm start
     healthCheckPath: /health
     envVars:
+      - key: NODE_VERSION
+        value: "24"
       - key: NODE_ENV
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: PORT
-        value: 10000
       - key: MAX_CONCURRENT_JOBS
         value: 2
       - key: MAX_UPLOAD_BYTES

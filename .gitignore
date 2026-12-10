@@ -1,5 +1,7 @@
 node_modules/
+.venv/
 client/dist/
+server/bin/
 storage/uploads/*
 !storage/uploads/.gitkeep
 storage/temp/*

@@ -32,7 +32,7 @@ router.get(['/', '/live'], async (req, res) => {
 router.get('/ready', async (req, res) => {
   const dbOk = checkDbOk();
   const capabilities = await detectSystemCapabilities();
-  const ready = dbOk && capabilities.ffmpegOk && capabilities.ffprobeOk && capabilities.pythonOk;
+  const ready = dbOk && capabilities.ffmpegOk && capabilities.ffprobeOk;
   res.status(ready ? 200 : 503).json({
     status: ready ? 'ready' : 'unavailable',
     db: dbOk ? 'ok' : 'error',

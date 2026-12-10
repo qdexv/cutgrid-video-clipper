@@ -6,6 +6,9 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FFMPEG_PATH, FFPROBE_PATH, YTDLP_COOKIES_PATH } from '../src/config/index.js';
 import { scoreHighlights } from '../src/detectors/highlightScorer.js';
+import { runVisualAnalysisWithFfmpeg } from '../src/detectors/sceneDetector.js';
+import ffmpegStatic from 'ffmpeg-static';
+import ffprobeStatic from 'ffprobe-static';
 import { buildCropFilterString, computeOutputGeometry } from '../src/processors/cropProcessor.js';
 import { buildYtDlpAuthArgs, downloadVideoFromUrl, parseYtDlpProgressLine } from '../src/services/linkImporter.js';
 import { spawnStreamingProcess } from '../src/utils/exec.js';
@@ -224,6 +227,10 @@ test('Health & Security: health router endpoints, same-origin CORS, and invalid 
   const readyJson = await readyRes.json();
   assert.equal(readyJson.status, 'ready');
   assert.equal(readyJson.capabilities.ffmpegOk, true);
+  assert.ok(['opencv', 'ffmpeg-fallback'].includes(readyJson.capabilities.visualEngine));
+
+  await fs.access(ffmpegStatic);
+  await fs.access(ffprobeStatic.path);
 
   const apiHealthRes = await fetch(`${BASE_URL}/api/health`);
   assert.equal(apiHealthRes.status, 200);
@@ -642,5 +649,25 @@ test('Security & URL Import: SSRF blocks local/private URLs, yt-dlp parser & dir
         body: JSON.stringify({ ytdlpCookieSource: prevCookieSource })
       });
     }
+  }
+});
+
+test('Unit: runVisualAnalysisWithFfmpeg detects scene cuts and motion without Python/OpenCV', async () => {
+  const res = await runVisualAnalysisWithFfmpeg(path.join(FIXTURES_DIR, 'rapid_cuts.mp4'), {
+    sampleFps: 2,
+    duration: 6,
+    width: 640,
+    height: 360,
+    threads: 2
+  });
+  assert.equal(res.type, 'result');
+  assert.ok(res.sampledFrames >= 10, `Expected >= 10 sampled frames, got ${res.sampledFrames}`);
+  assert.ok(res.bins.length >= 10, `Expected >= 10 bins, got ${res.bins.length}`);
+  assert.ok(res.sceneCuts.length >= 2, `Expected >= 2 detected scene cuts on rapid_cuts.mp4, got ${res.sceneCuts.length}`);
+  for (const bin of res.bins) {
+    assert.ok(bin.motion >= 0 && bin.motion <= 1);
+    assert.ok(bin.scene >= 0 && bin.scene <= 1);
+    assert.ok(bin.cx >= 0 && bin.cx <= 1);
+    assert.ok(bin.cy >= 0 && bin.cy <= 1);
   }
 });
