@@ -47,7 +47,7 @@ async function bootstrap() {
 
   app.listen(PORT, HOST, async () => {
     console.log(`[local-clipper] Server listening on http://${HOST}:${PORT}`);
-    const caps = await detectSystemCapabilities();
+    const caps = await detectSystemCapabilities(false, { waitForOptional: true });
     console.log(
       `[local-clipper] Capabilities: ffmpeg=${caps.ffmpegOk}, ffprobe=${caps.ffprobeOk}, opencv=${caps.opencvVersion || 'none'}, hwEncoders=[${caps.hwEncoders.join(',')}]`
     );

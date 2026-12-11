@@ -67,6 +67,24 @@ export default function App() {
     loadBootstrap();
   }, [loadBootstrap]);
 
+  useEffect(() => {
+    if (!systemInfo?.capabilities?.probingOptional) return undefined;
+    let active = true;
+    const interval = setInterval(async () => {
+      try {
+        const sys = await api.getSystem();
+        if (active) setSystemInfo(sys);
+        if (!sys?.capabilities?.probingOptional) clearInterval(interval);
+      } catch {
+        // ignore transient refresh error
+      }
+    }, 3000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [systemInfo?.capabilities?.probingOptional]);
+
   // Subscribe to SSE updates for active project
   useEffect(() => {
     if (!activeProject?.id) return undefined;

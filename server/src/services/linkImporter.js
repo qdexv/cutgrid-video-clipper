@@ -231,7 +231,7 @@ export function buildYtDlpAuthArgs(settings = {}, hasCookiesFile = false) {
 }
 
 async function downloadWithYtDlp(parsedUrl, destDir, { signal, onProgress, settings }) {
-  const caps = await detectSystemCapabilities();
+  const caps = await detectSystemCapabilities(false, { waitForOptional: true });
   const useModuleFallback = !caps.ytdlpOk;
   const effectiveSettings = settings || getAllSettings();
 

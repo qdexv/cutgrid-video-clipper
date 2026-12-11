@@ -142,7 +142,7 @@ export async function exportClipToDisk({
     throw new Error('Insufficient disk space in export output folder (< 150 MB available).');
   }
 
-  const caps = await detectSystemCapabilities();
+  const caps = await detectSystemCapabilities(false, { waitForEncoders: true });
   if (format === 'webm' && !caps.webmSupported) {
     throw new Error('WebM (libvpx-vp9) encoding is not supported by this FFmpeg binary.');
   }

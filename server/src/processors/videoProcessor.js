@@ -2,8 +2,15 @@ import fs from 'node:fs/promises';
 import { FFMPEG_PATH, FFPROBE_PATH, PYTHON_PATH, YTDLP_PATH } from '../config/index.js';
 import { spawnStreamingProcess } from '../utils/exec.js';
 
-let cachedCapabilities = null;
-let pendingCapabilities = null;
+let cachedCore = null;
+let pendingCore = null;
+let cachedEncoders = null;
+let pendingEncoders = null;
+let cachedOptional = null;
+let optionalCachedAt = 0;
+let pendingOptional = null;
+
+const PARTIAL_CACHE_TTL_MS = 60_000;
 
 function parseFraction(rateStr) {
   if (!rateStr || rateStr === '0/0') return 0;
@@ -143,63 +150,177 @@ async function testEncoder(encoderName) {
     '-'
   ];
   try {
-    await spawnStreamingProcess(FFMPEG_PATH, args, { timeoutMs: 8000 });
+    await spawnStreamingProcess(FFMPEG_PATH, args, { timeoutMs: 15000 });
     return true;
   } catch {
     return false;
   }
 }
 
-export async function detectSystemCapabilities(forceRefresh = false) {
-  if (cachedCapabilities && !forceRefresh) return cachedCapabilities;
-  if (pendingCapabilities && !forceRefresh) return pendingCapabilities;
+async function probeCoreCapabilities(forceRefresh = false) {
+  if (cachedCore && cachedCore.ffmpegOk && cachedCore.ffprobeOk && !forceRefresh) {
+    return cachedCore;
+  }
+  if (pendingCore && !forceRefresh) return pendingCore;
 
-  pendingCapabilities = (async () => {
-    const [ffmpegOk, ffprobeOk, pythonRes, ytdlpRes] = await Promise.all([
-      spawnStreamingProcess(FFMPEG_PATH, ['-version'], { timeoutMs: 5000 }).then(() => true).catch(() => false),
-      spawnStreamingProcess(FFPROBE_PATH, ['-version'], { timeoutMs: 5000 }).then(() => true).catch(() => false),
-      spawnStreamingProcess(PYTHON_PATH, ['-c', 'import cv2, numpy; print(cv2.__version__)'], { timeoutMs: 8000 })
-        .then((r) => r.stdout.trim())
-        .catch(() => null),
-      spawnStreamingProcess(YTDLP_PATH, ['--version'], { timeoutMs: 20000 })
-        .then((r) => r.stdout.trim())
-        .catch(() => spawnStreamingProcess(PYTHON_PATH, ['-m', 'yt_dlp', '--version'], { timeoutMs: 20000 })
-          .then((r) => r.stdout.trim())
-          .catch(() => null))
-    ]);
-
-    const opencvVersion = pythonRes || null;
-    const pythonOk = Boolean(opencvVersion);
-    const ytdlpVersion = ytdlpRes || null;
-    const ytdlpOk = Boolean(ytdlpVersion);
-    let hwEncoders = [];
-    let webmSupported = false;
-
-    if (ffmpegOk) {
-      const candidates = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_mf'];
-      const [hwResults, vp9Ok] = await Promise.all([
-        Promise.all(candidates.map(async (enc) => ((await testEncoder(enc)) ? enc : null))),
-        testEncoder('libvpx-vp9')
+  pendingCore = (async () => {
+    try {
+      const [ffmpegOk, ffprobeOk] = await Promise.all([
+        spawnStreamingProcess(FFMPEG_PATH, ['-version'], { timeoutMs: 15000 }).then(() => true).catch(() => false),
+        spawnStreamingProcess(FFPROBE_PATH, ['-version'], { timeoutMs: 15000 }).then(() => true).catch(() => false)
       ]);
-      hwEncoders = hwResults.filter(Boolean);
-      webmSupported = vp9Ok;
-    }
 
-    cachedCapabilities = {
-      ffmpegOk,
-      ffprobeOk,
-      pythonOk,
-      opencvVersion,
-      visualEngine: pythonOk ? 'opencv' : (ffmpegOk ? 'ffmpeg-fallback' : 'none'),
-      ytdlpOk,
-      ytdlpVersion,
-      hwEncoders,
-      preferredHwEncoder: hwEncoders[0] || null,
-      webmSupported
-    };
-    pendingCapabilities = null;
-    return cachedCapabilities;
+      const nextCore = { ffmpegOk, ffprobeOk };
+      cachedCore = (ffmpegOk && ffprobeOk) ? nextCore : null;
+      return nextCore;
+    } finally {
+      pendingCore = null;
+    }
   })();
 
-  return pendingCapabilities;
+  return pendingCore;
+}
+
+function probeEncoderCapabilities(forceRefresh = false, coreReadyPromise = null) {
+  if (cachedEncoders && !forceRefresh) {
+    return Promise.resolve(cachedEncoders);
+  }
+  if (pendingEncoders && !forceRefresh) return pendingEncoders;
+
+  pendingEncoders = (async () => {
+    try {
+      const core = coreReadyPromise ? await coreReadyPromise.catch(() => null) : cachedCore;
+      if (!core?.ffmpegOk) {
+        return {
+          hwEncoders: [],
+          preferredHwEncoder: null,
+          webmSupported: false
+        };
+      }
+
+      let encoderListing = '';
+      try {
+        const res = await spawnStreamingProcess(FFMPEG_PATH, ['-hide_banner', '-encoders'], { timeoutMs: 15000 });
+        encoderListing = res.stdout || '';
+      } catch {
+        encoderListing = '';
+      }
+
+      const hwCandidates = ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_mf'].filter(
+        (name) => !encoderListing || encoderListing.includes(name)
+      );
+      const vp9Compiled = !encoderListing || encoderListing.includes('libvpx-vp9');
+
+      const [hwResults, vp9Ok] = await Promise.all([
+        Promise.all(hwCandidates.map(async (enc) => ((await testEncoder(enc)) ? enc : null))),
+        vp9Compiled ? testEncoder('libvpx-vp9') : Promise.resolve(false)
+      ]);
+
+      const hwEncoders = hwResults.filter(Boolean);
+      const nextEncoders = {
+        hwEncoders,
+        preferredHwEncoder: hwEncoders[0] || null,
+        webmSupported: vp9Ok
+      };
+      cachedEncoders = nextEncoders;
+      return nextEncoders;
+    } finally {
+      pendingEncoders = null;
+    }
+  })();
+
+  return pendingEncoders;
+}
+
+function getFreshOptionalSnapshot() {
+  if (!cachedOptional) return null;
+  const bothOk = cachedOptional.pythonOk && cachedOptional.ytdlpOk;
+  if (bothOk || Date.now() - optionalCachedAt < PARTIAL_CACHE_TTL_MS) {
+    return cachedOptional;
+  }
+  return null;
+}
+
+function probeOptionalCapabilities(forceRefresh = false, coreReadyPromise = null) {
+  const existing = forceRefresh ? null : getFreshOptionalSnapshot();
+  if (existing) return Promise.resolve(existing);
+  if (pendingOptional && !forceRefresh) return pendingOptional;
+
+  pendingOptional = (async () => {
+    try {
+      // Wait for fast core FFmpeg/FFprobe probes first so heavy Python/yt-dlp startups don't contend on cold boot
+      if (coreReadyPromise) {
+        await coreReadyPromise.catch(() => null);
+      }
+
+      const [pythonRes, ytdlpRes] = await Promise.all([
+        spawnStreamingProcess(PYTHON_PATH, ['-c', 'import cv2, numpy; print(cv2.__version__)'], { timeoutMs: 25000 })
+          .then((r) => r.stdout.trim())
+          .catch(() => null),
+        spawnStreamingProcess(YTDLP_PATH, ['--version'], { timeoutMs: 35000 })
+          .then((r) => r.stdout.trim())
+          .catch(() => spawnStreamingProcess(PYTHON_PATH, ['-m', 'yt_dlp', '--version'], { timeoutMs: 35000 })
+            .then((r) => r.stdout.trim())
+            .catch(() => null))
+      ]);
+
+      const opencvVersion = pythonRes || null;
+      const pythonOk = Boolean(opencvVersion);
+      const ytdlpVersion = ytdlpRes || null;
+      const ytdlpOk = Boolean(ytdlpVersion);
+
+      const nextOptional = {
+        pythonOk,
+        opencvVersion,
+        ytdlpOk,
+        ytdlpVersion
+      };
+
+      cachedOptional = nextOptional;
+      optionalCachedAt = Date.now();
+      return nextOptional;
+    } finally {
+      pendingOptional = null;
+    }
+  })();
+
+  return pendingOptional;
+}
+
+export async function detectSystemCapabilities(forceRefresh = false, options = {}) {
+  const { waitForEncoders = false, waitForOptional = false } = options || {};
+  if (forceRefresh) {
+    cachedCore = null;
+    cachedEncoders = null;
+    cachedOptional = null;
+    optionalCachedAt = 0;
+  }
+
+  const corePromise = probeCoreCapabilities(forceRefresh);
+  const encodersPromise = probeEncoderCapabilities(forceRefresh, corePromise);
+  const optionalPromise = probeOptionalCapabilities(forceRefresh, corePromise);
+
+  const core = await corePromise;
+  const encoders = (waitForEncoders || waitForOptional)
+    ? await encodersPromise
+    : (cachedEncoders || { hwEncoders: [], preferredHwEncoder: null, webmSupported: false });
+  let optional = waitForOptional ? await optionalPromise : getFreshOptionalSnapshot();
+  if (!optional) {
+    optional = {
+      pythonOk: false,
+      opencvVersion: null,
+      ytdlpOk: false,
+      ytdlpVersion: null
+    };
+  }
+
+  const probingOptional = Boolean(pendingEncoders || pendingOptional);
+
+  return {
+    ...core,
+    ...encoders,
+    ...optional,
+    visualEngine: optional.pythonOk ? 'opencv' : (core.ffmpegOk ? 'ffmpeg-fallback' : 'none'),
+    probingOptional
+  };
 }

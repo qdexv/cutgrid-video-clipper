@@ -8,12 +8,12 @@ let cachedWhisperFilterSupport = null;
 export async function checkWhisperFilterSupport() {
   if (cachedWhisperFilterSupport !== null) return cachedWhisperFilterSupport;
   try {
-    const { stdout } = await spawnStreamingProcess(FFMPEG_PATH, ['-hide_banner', '-filters'], { timeoutMs: 5000 });
+    const { stdout } = await spawnStreamingProcess(FFMPEG_PATH, ['-hide_banner', '-filters'], { timeoutMs: 15000 });
     cachedWhisperFilterSupport = /\bwhisper\b/.test(stdout);
+    return cachedWhisperFilterSupport;
   } catch {
-    cachedWhisperFilterSupport = false;
+    return false;
   }
-  return cachedWhisperFilterSupport;
 }
 
 export async function getSpeechEngineStatus(settings = {}) {
